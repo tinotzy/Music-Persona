@@ -217,9 +217,29 @@ private fun DiscoverHome(
     onOpenItem: (CatalogueItem) -> Unit,
     onOpenFreeAudio: (String) -> Unit,
     onQueryChange: (String) -> Unit,
-    onSearch: (String) -> Unit
+    onSearch: (String) -> Unit,
+    audius: Loadable<List<AudiusTrack>>,
+    audiusQuery: String,
+    onAudiusQueryChange: (String) -> Unit,
+    onAudiusSearch: (String) -> Unit,
+    onPlayAudius: (List<Track>, Track) -> Unit,
+    onPlayAllAudius: (List<Track>) -> Unit,
+    onAudiusPlayNext: (Track) -> Unit,
+    onAudiusAddToQueue: (Track) -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            AudiusSection(
+                state = audius,
+                query = audiusQuery,
+                onQueryChange = onAudiusQueryChange,
+                onSearch = onAudiusSearch,
+                onPlayTrack = onPlayAudius,
+                onPlayAll = onPlayAllAudius,
+                onPlayNext = onAudiusPlayNext,
+                onAddToQueue = onAudiusAddToQueue
+            )
+        }
         if (recentQueries.isNotEmpty()) {
             item {
                 SectionLabel("PENCARIAN TERAKHIR")
