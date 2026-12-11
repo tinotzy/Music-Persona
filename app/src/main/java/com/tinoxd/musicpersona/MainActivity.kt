@@ -1,318 +1,538 @@
 package com.tinoxd.musicpersona
 
 import android.Manifest
-import android.content.ContentUris
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import org.json.JSONObject
-import org.json.JSONArray
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.util.UnstableApi
+import com.tinoxd.musicpersona.data.Track
+import com.tinoxd.musicpersona.ui.AppViewModel
+import com.tinoxd.musicpersona.ui.Loadable
+import com.tinoxd.musicpersona.ui.Tab
+import com.tinoxd.musicpersona.ui.components.MiniPlayer
+import com.tinoxd.musicpersona.ui.screens.AddToPlaylistSheetContent
+import com.tinoxd.musicpersona.ui.screens.DetailScreen
+import com.tinoxd.musicpersona.ui.screens.DiscoverScreen
+import com.tinoxd.musicpersona.ui.screens.FreeAudioScreen
+import com.tinoxd.musicpersona.ui.screens.LibraryScreen
+import com.tinoxd.musicpersona.ui.screens.LyricsSheetContent
+import com.tinoxd.musicpersona.ui.screens.NowPlayingScreen
+import com.tinoxd.musicpersona.ui.screens.PlaylistDetailScreen
+import com.tinoxd.musicpersona.ui.screens.PlaylistsScreen
+import com.tinoxd.musicpersona.ui.screens.QueueSheetContent
+import com.tinoxd.musicpersona.ui.screens.SettingsScreen
+import com.tinoxd.musicpersona.ui.screens.openYoutubeMusic
+import com.tinoxd.musicpersona.ui.theme.MusicPersonaTheme
+import com.tinoxd.musicpersona.ui.theme.PersonaColors
 
-private val Navy = Color(0xFF071321)
-private val SurfaceBlue = Color(0xFF102238)
-private val Sky = Color(0xFF65B7FF)
-private val Muted = Color(0xFF91A6BA)
-
-data class Song(val id: Long, val title: String, val artist: String, val uri: Uri)
-data class OnlineSong(val title: String, val artist: String, val videoId: String)
-private suspend fun searchOnline(apiBase: String, query: String): List<OnlineSong> = withContext(Dispatchers.IO) {
-    val base = apiBase.trim().trimEnd('/')
-    require(base.startsWith("https://")) { "Masukkan URL backend HTTPS Vercel." }
-    val encoded = URLEncoder.encode(query, "UTF-8")
-    val connection = URL(base + "/api?action=search&filter=songs&q=" + encoded).openConnection() as HttpURLConnection
-    connection.connectTimeout = 20000
-    connection.readTimeout = 30000
-    try {
-        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        if (root.optInt("status") != 200) throw IllegalStateException(root.optString("error", "Pencarian gagal"))
-        val array = root.optJSONArray("data") ?: JSONArray()
-        buildList {
-            for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                val artist = item.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty().ifBlank { "Unknown artist" }
-                val id = item.optString("videoId")
-                if (id.isNotBlank() && id != "null") add(OnlineSong(item.optString("title", "Unknown title"), artist, id))
-            }
-        }
-    } finally { connection.disconnect() }
-}
-
+@UnstableApi
 class MainActivity : ComponentActivity() {
-    private lateinit var player: ExoPlayer
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        player = ExoPlayer.Builder(this).build()
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                background = Navy, surface = SurfaceBlue, primary = Sky,
-                onBackground = Color.White, onSurface = Color.White
-            )) {
-                PersonaScreen(
-                    loadSongs = { readSongs() },
-                    playSong = { song ->
-                        player.setMediaItem(MediaItem.fromUri(song.uri))
-                        player.prepare()
-                        player.play()
-                    },
-                    togglePlayback = {
-                        if (player.isPlaying) player.pause() else player.play()
+            MusicPersonaTheme {
+                val viewModel: AppViewModel = viewModel(factory = AppViewModel.Factory)
+                PersonaRoot(viewModel)
+            }
+        }
+    }
+}
+
+private sealed interface Overlay {
+    data object None : Overlay
+    data object NowPlaying : Overlay
+    data object Queue : Overlay
+    data object Settings : Overlay
+    data object Lyrics : Overlay
+    data class Detail(val browseId: String) : Overlay
+    data class FreeAudio(val identifier: String) : Overlay
+    data class PlaylistDetail(val playlistId: String) : Overlay
+    data class AddToPlaylist(val track: Track) : Overlay
+}
+
+@OptIn(ExperimentalAnimationApi::class)
+@Composable
+private fun PersonaRoot(viewModel: AppViewModel) {
+    val context = LocalContext.current
+    val state = viewModel.player.state.collectAsStateWithLifecycle()
+    val library = viewModel.library.collectAsStateWithLifecycle()
+    val discover = viewModel.discover.collectAsStateWithLifecycle()
+    val detail = viewModel.detail.collectAsStateWithLifecycle()
+    val freeAudio = viewModel.freeAudio.collectAsStateWithLifecycle()
+    val lyrics = viewModel.lyrics.collectAsStateWithLifecycle()
+    val tab = viewModel.tab.collectAsStateWithLifecycle()
+    val snackbar = viewModel.snackbar.collectAsStateWithLifecycle()
+    val playlists = viewModel.prefs.playlists.collectAsStateWithLifecycle()
+    val favorites = viewModel.prefs.favorites.collectAsStateWithLifecycle()
+    val fadeTransitions = viewModel.prefs.fadeTransitions.collectAsStateWithLifecycle()
+
+    var overlay by remember { mutableStateOf<Overlay>(Overlay.None) }
+    var hasPermission by remember { mutableStateOf(hasAudioPermission(context)) }
+    val snackbarHost = remember { SnackbarHostState() }
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasPermission = granted
+        if (granted) viewModel.scanLibrary(force = true)
+        else viewModel.notify("Tanpa izin akses audio, pustaka lokal tidak bisa dipindai.")
+    }
+
+    LaunchedEffect(hasPermission) {
+        if (hasPermission) viewModel.scanLibrary()
+    }
+
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
+    }
+
+    LaunchedEffect(snackbar.value) {
+        snackbar.value?.let { message ->
+            snackbarHost.showSnackbar(message)
+            viewModel.consumeSnackbar()
+        }
+    }
+
+    LaunchedEffect(Unit) { viewModel.player.restoreQueue() }
+
+    // Surface playback errors as snackbars and clear them.
+    val playerError = state.value.error
+    LaunchedEffect(playerError) {
+        if (playerError != null) {
+            snackbarHost.showSnackbar(playerError)
+            viewModel.player.clearError()
+        }
+    }
+
+    // Resume lyrics when the active track changes.
+    val activeTrack = state.value.currentTrack
+    LaunchedEffect(activeTrack?.mediaId) {
+        activeTrack?.let { if (it.isPlayable) viewModel.loadLyrics(it) }
+    }
+
+    BackHandler(enabled = overlay != Overlay.None) { overlay = Overlay.None }
+
+    val currentPlaylist = (overlay as? Overlay.PlaylistDetail)?.let { overlayState ->
+        playlists.value.firstOrNull { it.id == overlayState.playlistId }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(PersonaColors.GradientTop.copy(alpha = 0.55f), PersonaColors.Canvas, PersonaColors.Canvas)
+                )
+            )
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(snackbarHost) },
+            bottomBar = {
+                Column(Modifier.navigationBarsPadding()) {
+                    MiniPlayer(
+                        state = state.value,
+                        onExpand = { overlay = Overlay.NowPlaying },
+                        onTogglePlayPause = { viewModel.player.togglePlayPause() },
+                        onNext = { viewModel.player.next() }
+                    )
+                    NavigationBar(
+                        containerColor = PersonaColors.CanvasElevated.copy(alpha = 0.96f),
+                        tonalElevation = 0.dp
+                    ) {
+                        val items = listOf(
+                            Triple(Tab.Library, "Pustaka", Icons.Default.LibraryMusic),
+                            Triple(Tab.Discover, "Jelajah", Icons.Default.Explore),
+                            Triple(Tab.Playlists, "Playlist", Icons.Default.PlaylistPlay)
+                        )
+                        items.forEach { (target, label, icon) ->
+                            NavigationBarItem(
+                                selected = tab.value == target,
+                                onClick = { viewModel.selectTab(target) },
+                                icon = { Icon(icon, label) },
+                                label = { Text(label, fontSize = 10.sp) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = PersonaColors.Canvas,
+                                    selectedTextColor = PersonaColors.Accent,
+                                    indicatorColor = PersonaColors.Accent,
+                                    unselectedIconColor = PersonaColors.InkMuted,
+                                    unselectedTextColor = PersonaColors.InkMuted
+                                )
+                            )
+                        }
                     }
+                }
+            }
+        ) { padding ->
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp)
+            ) {
+                AppHeader(
+                    subtitle = when (tab.value) {
+                        Tab.Library -> "Pustaka perangkat"
+                        Tab.Discover -> "Katalog & penemuan"
+                        Tab.Playlists -> "Koleksi pribadi"
+                    },
+                    onSettings = { overlay = Overlay.Settings }
+                )
+                Spacer(Modifier.height(10.dp))
+
+                AnimatedContent(
+                    targetState = tab.value,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 12 })
+                            .togetherWith(fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { -it / 12 })
+                    },
+                    label = "tabContent"
+                ) { activeTab ->
+                    when (activeTab) {
+                        Tab.Library -> LibraryScreen(
+                            library = library.value,
+                            playerState = state.value,
+                            hasPermission = hasPermission,
+                            onRequestPermission = { permissionLauncher.launch(audioPermission()) },
+                            onScan = { viewModel.scanLibrary(force = true) },
+                            onPlay = { tracks, track -> viewModel.playTrack(tracks, track) },
+                            onShuffleAll = { viewModel.shufflePlay(it) },
+                            onPlayNext = { viewModel.playNext(it) },
+                            onAddToQueue = { viewModel.addToQueue(it) },
+                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                            onAddToPlaylist = { overlay = Overlay.AddToPlaylist(it) },
+                            favorites = favorites.value
+                        )
+
+                        Tab.Discover -> DiscoverScreen(
+                            discover = discover.value,
+                            onQueryChange = { viewModel.updateQuery(it) },
+                            onSearch = { query ->
+                                if (query.isBlank()) viewModel.notify("Ketik kata kunci dulu.")
+                                else if (!hasNetwork(context)) viewModel.notify("Tidak ada koneksi internet.")
+                                else viewModel.search(query)
+                            },
+                            onFilterChange = { viewModel.updateFilter(it) },
+                            onOpenItem = { item ->
+                                when {
+                                    item.browseId != null -> overlay = Overlay.Detail(item.browseId)
+                                    item.videoId != null -> openYoutubeMusic(context, item.videoId)
+                                    else -> viewModel.notify("Item ini tidak punya detail yang bisa dibuka.")
+                                }
+                            },
+                            onOpenExternal = { item ->
+                                if (item.browseId != null) {
+                                    com.tinoxd.musicpersona.ui.screens.openYoutubeMusicBrowse(context, item.browseId)
+                                } else {
+                                    openYoutubeMusic(context, item.videoId)
+                                }
+                            },
+                            onLoadFeed = { viewModel.loadFeed() },
+                            onLoadFreeAudio = { viewModel.loadFreeAudio(it) },
+                            onOpenFreeAudio = { overlay = Overlay.FreeAudio(it) }
+                        )
+
+                        Tab.Playlists -> PlaylistsScreen(
+                            playlists = playlists.value,
+                            resolveTracks = { viewModel.playlistTracks(it) },
+                            playerState = state.value,
+                            onOpenPlaylist = { overlay = Overlay.PlaylistDetail(it.id) },
+                            onCreate = { name -> viewModel.createPlaylist(name) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------- overlays
+
+        AnimatedContent(
+            targetState = overlay,
+            transitionSpec = {
+                when {
+                    targetState is Overlay.NowPlaying || initialState is Overlay.NowPlaying ->
+                        (slideInVertically(tween(320)) { it / 3 } + fadeIn(tween(240)))
+                            .togetherWith(slideOutVertically(tween(260)) { it / 3 } + fadeOut(tween(180)))
+                    else -> fadeIn(tween(200)).togetherWith(fadeOut(tween(160)))
+                }
+            },
+            label = "overlay"
+        ) { current ->
+            when (current) {
+                Overlay.None -> Box(Modifier.fillMaxSize())
+                Overlay.NowPlaying -> Box(Modifier.fillMaxSize().background(PersonaColors.Canvas)) {
+                    NowPlayingScreen(
+                        state = state.value,
+                        lyrics = lyrics.value.state,
+                        isFavorite = activeTrack?.let { viewModel.prefs.isFavorite(it) } == true,
+                        onClose = { overlay = Overlay.None },
+                        onTogglePlayPause = { viewModel.player.togglePlayPause() },
+                        onNext = { viewModel.player.next() },
+                        onPrevious = { viewModel.player.previous() },
+                        onSeek = { viewModel.player.seekTo(it) },
+                        onToggleShuffle = { viewModel.player.toggleShuffle() },
+                        onCycleRepeat = {
+                            val mode = viewModel.player.cycleRepeat()
+                            viewModel.notify(
+                                when (mode) {
+                                    0 -> "Mode ulang: mati"
+                                    1 -> "Mode ulang: semua lagu"
+                                    else -> "Mode ulang: lagu ini"
+                                }
+                            )
+                        },
+                        onToggleFavorite = { activeTrack?.let { viewModel.toggleFavorite(it) } },
+                        onOpenQueue = { overlay = Overlay.Queue },
+                        onAddToPlaylist = { activeTrack?.let { overlay = Overlay.AddToPlaylist(it) } },
+                        onShowLyrics = { overlay = Overlay.Lyrics }
+                    )
+                }
+                Overlay.Settings -> Box(Modifier.fillMaxSize().background(PersonaColors.Canvas).statusBarsPadding()) {
+                    SettingsScreen(
+                        apiBase = viewModel.prefs.apiBase.collectAsStateWithLifecycle().value,
+                        effectiveApiBase = viewModel.effectiveApiBase(),
+                        fadeTransitions = fadeTransitions.value,
+                        playlistsCount = playlists.value.size,
+                        favoritesCount = favorites.value.size,
+                        libraryCount = library.value.tracks.size,
+                        onBack = { overlay = Overlay.None },
+                        onApiBaseSave = { viewModel.setApiBase(it) },
+                        onTestBackend = { viewModel.testBackend() },
+                        onToggleFade = { viewModel.prefs.setFadeTransitions(it) },
+                        onRescan = { viewModel.scanLibrary(force = true); viewModel.notify("Memindai ulang pustaka…") }
+                    )
+                }
+                is Overlay.Detail -> Box(Modifier.fillMaxSize().background(PersonaColors.Canvas).statusBarsPadding()) {
+                    DetailScreen(
+                        state = detail.value?.page ?: Loadable.Loading,
+                        onBack = { viewModel.closeDetail(); overlay = Overlay.None },
+                        onOpenTrack = { item ->
+                            if (item.browseId != null) {
+                                item.browseId.let { viewModel.openDetail(it); overlay = Overlay.Detail(it) }
+                            } else openYoutubeMusic(context, item.videoId)
+                        },
+                        onOpenExternal = { item ->
+                            if (item.browseId != null) {
+                                com.tinoxd.musicpersona.ui.screens.openYoutubeMusicBrowse(context, item.browseId)
+                            } else openYoutubeMusic(context, item.videoId)
+                        },
+                        onRetry = { (overlay as? Overlay.Detail)?.let { viewModel.openDetail(it.browseId) } }
+                    )
+                }
+                is Overlay.FreeAudio -> Box(Modifier.fillMaxSize().background(PersonaColors.Canvas).statusBarsPadding()) {
+                    FreeAudioScreen(
+                        state = freeAudio.value?.page ?: Loadable.Loading,
+                        playerTracks = state.value.queue,
+                        onBack = { viewModel.closeFreeAudio(); overlay = Overlay.None },
+                        onRetry = { (overlay as? Overlay.FreeAudio)?.let { viewModel.openFreeAudio(it.identifier) } },
+                        onPlayTrack = { tracks, track -> viewModel.playTrack(tracks, track) },
+                        onPlayAll = { tracks -> viewModel.playTrack(tracks, tracks.first()) },
+                        onPlayNext = { viewModel.playNext(it) },
+                        onAddToQueue = { viewModel.addToQueue(it) }
+                    )
+                }
+                is Overlay.PlaylistDetail -> {
+                    val playlist = currentPlaylist
+                    if (playlist == null) {
+                        Box(Modifier.fillMaxSize().background(PersonaColors.Canvas))
+                    } else {
+                        val tracks = viewModel.playlistTracks(playlist)
+                        Box(Modifier.fillMaxSize().background(PersonaColors.Canvas).statusBarsPadding()) {
+                            PlaylistDetailScreen(
+                                playlist = playlist,
+                                tracks = tracks,
+                                playerState = state.value,
+                                onBack = { overlay = Overlay.None },
+                                onPlay = { list, track -> viewModel.playTrack(list, track) },
+                                onPlayAll = { list -> list.firstOrNull()?.let { viewModel.playTrack(list, it) } },
+                                onShuffle = { list ->
+                                    viewModel.player.toggleShuffle()
+                                    if (list.isNotEmpty()) viewModel.playTrack(list.shuffled(), list.shuffled().first())
+                                },
+                                onRemove = { track ->
+                                    viewModel.prefs.removeFromPlaylist(playlist.id, track)
+                                    viewModel.notify("Dihapus dari ${playlist.name}")
+                                },
+                                onDelete = {
+                                    viewModel.deletePlaylist(playlist)
+                                    overlay = Overlay.None
+                                }
+                            )
+                        }
+                    }
+                }
+                else -> Box(Modifier.fillMaxSize())
+            }
+        }
+
+        // Modal sheets for queue / add-to-playlist / lyrics.
+        if (overlay == Overlay.Queue) {
+            ModalBottomSheet(
+                onDismissRequest = { overlay = Overlay.NowPlaying },
+                containerColor = PersonaColors.Surface,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ) {
+                Box(Modifier.fillMaxWidth().background(PersonaColors.Canvas)) {
+                    QueueSheetContent(
+                        state = state.value,
+                        onPlayAt = { viewModel.player.playAt(it) },
+                        onRemoveAt = { viewModel.player.removeAt(it) },
+                        onMove = { from, to -> viewModel.player.moveItem(from, to) },
+                        onClose = { overlay = Overlay.NowPlaying }
+                    )
+                }
+            }
+        }
+
+        if (overlay == Overlay.Lyrics) {
+            ModalBottomSheet(
+                onDismissRequest = { overlay = Overlay.NowPlaying },
+                containerColor = PersonaColors.Surface,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ) {
+                Box(Modifier.background(PersonaColors.Surface)) {
+                    LyricsSheetContent(lyrics = lyrics.value.state, track = activeTrack)
+                }
+            }
+        }
+
+        val addTarget = (overlay as? Overlay.AddToPlaylist)?.track
+        if (addTarget != null) {
+            ModalBottomSheet(
+                onDismissRequest = { overlay = Overlay.None },
+                containerColor = PersonaColors.Surface,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ) {
+                AddToPlaylistSheetContent(
+                    track = addTarget,
+                    playlists = playlists.value.map { it.id to it.name },
+                    onCreateAndAdd = { name ->
+                        val created = viewModel.createPlaylist(name)
+                        viewModel.addToPlaylist(created, addTarget)
+                        overlay = Overlay.None
+                    },
+                    onPick = { id ->
+                        playlists.value.firstOrNull { it.id == id }?.let { viewModel.addToPlaylist(it, addTarget) }
+                        overlay = Overlay.None
+                    },
+                    onClose = { overlay = Overlay.None }
                 )
             }
         }
-    }
-
-    private suspend fun readSongs(): List<Song> = withContext(Dispatchers.IO) {
-        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST
-        )
-        val found = mutableListOf<Song>()
-        contentResolver.query(
-            collection, columns,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
-            null,
-            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
-        )?.use { cursor ->
-            val idIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistIndex = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idIndex)
-                found += Song(
-                    id,
-                    cursor.getString(titleIndex) ?: "Unknown title",
-                    cursor.getString(artistIndex) ?: "Unknown artist",
-                    ContentUris.withAppendedId(collection, id)
-                )
-            }
-        }
-        found
-    }
-
-    override fun onDestroy() {
-        player.release()
-        super.onDestroy()
     }
 }
 
 @Composable
-private fun PersonaScreen(
-    loadSongs: suspend () -> List<Song>,
-    playSong: (Song) -> Unit,
-    togglePlayback: () -> Unit
-) {
-    var tab by remember { mutableIntStateOf(0) }
-    var songs by remember { mutableStateOf(emptyList<Song>()) }
-    var selected by remember { mutableStateOf<Song?>(null) }
-    var query by remember { mutableStateOf("") }
-    var apiBase by remember { mutableStateOf("") }
-    var onlineSongs by remember { mutableStateOf(emptyList<OnlineSong>()) }
-    var searching by remember { mutableStateOf(false) }
-    var searchError by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    var hasPermission by remember { mutableStateOf(false) }
-    var isPlaying by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-
-    val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
-        Manifest.permission.READ_MEDIA_AUDIO
-    } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
-    }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted -> hasPermission = granted }
-
-    LaunchedEffect(Unit) {
-        hasPermission = ContextCompat.checkSelfPermission(
-            context,
-            audioPermission
-        ) == PackageManager.PERMISSION_GRANTED
-    }
-    LaunchedEffect(hasPermission) {
-        if (hasPermission) songs = loadSongs()
-    }
-
-    Column(Modifier.fillMaxSize().background(Navy).padding(horizontal = 20.dp)) {
-        Spacer(Modifier.height(28.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(44.dp).background(Sky.copy(alpha = .16f), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Default.GraphicEq, null, tint = Sky) }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("MUSIC PERSONA", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 2.sp, fontSize = 17.sp)
-                Text("Your sound, your space.", color = Muted, fontSize = 12.sp)
-            }
-            Spacer(Modifier.weight(1f))
-            Icon(Icons.Default.Equalizer, null, tint = Sky)
+private fun AppHeader(subtitle: String, onSettings: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .width(40.dp)
+                .height(40.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Brush.linearGradient(listOf(PersonaColors.AccentDeep, PersonaColors.Accent.copy(alpha = 0.55f)))),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Equalizer, null, tint = PersonaColors.Canvas)
         }
-
-        Spacer(Modifier.height(30.dp))
-        Text(if (tab == 0) "Your library." else "Discover music.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text(if (tab == 0) "All the tracks on this device." else "Explore the online catalogue.", color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(20.dp))
-
-        Row(Modifier.fillMaxWidth().background(SurfaceBlue, RoundedCornerShape(16.dp)).padding(5.dp)) {
-            listOf("Library", "Discover").forEachIndexed { index, label ->
-                Box(
-                    Modifier.weight(1f)
-                        .background(if (tab == index) Sky.copy(alpha = .18f) else Color.Transparent, RoundedCornerShape(12.dp))
-                        .clickable { tab = index }.padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(label, color = if (tab == index) Sky else Muted, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-
-        if (tab == 0) {
-            if (!hasPermission) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.LibraryMusic, null, tint = Sky, modifier = Modifier.size(48.dp))
-                        Spacer(Modifier.height(12.dp))
-                        Text("Bring your music in", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("Allow access to scan audio files on your phone.", color = Muted, fontSize = 12.sp)
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = { permissionLauncher.launch(audioPermission) }) { Text("Scan device") }
-                    }
-                }
-            } else if (songs.isEmpty()) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("No local music found yet.", color = Muted)
-                }
-            } else {
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(songs, key = { it.id }) { song ->
-                        Row(
-                            Modifier.fillMaxWidth().background(SurfaceBlue, RoundedCornerShape(14.dp))
-                                .clickable {
-                                    selected = song
-                                    playSong(song)
-                                    isPlaying = true
-                                }.padding(13.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(42.dp).background(Color(0xFF1C3853), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.MusicNote, null, tint = Sky)
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(song.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(song.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
-                            }
-                            Icon(Icons.Default.PlayArrow, null, tint = Sky)
-                        }
-                    }
-                }
-            }
-        } else {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search songs, artists, albums…", color = Muted) },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Sky, unfocusedBorderColor = SurfaceBlue,
-                    focusedTextColor = Color.White, unfocusedTextColor = Color.White
-                )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "MUSIC PERSONA",
+                color = PersonaColors.Ink,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 2.5.sp,
+                fontSize = 14.sp
             )
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(value = apiBase, onValueChange = { apiBase = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("https://nama-project.vercel.app", color = Muted) }, label = { Text("Backend URL Vercel") }, singleLine = true)
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                if (query.isNotBlank()) scope.launch {
-                    searching = true
-                    searchError = null
-                    try { onlineSongs = searchOnline(apiBase, query) }
-                    catch (e: Exception) { searchError = e.message ?: "Gagal menghubungi backend" }
-                    finally { searching = false }
-                }
-            }, enabled = query.isNotBlank() && !searching, modifier = Modifier.fillMaxWidth()) {
-                Text(if (searching) "Searching…" else "Search YouTube Music")
-            }
-            searchError?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 12.sp) }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(onlineSongs, key = { it.videoId }) { item ->
-                    Row(Modifier.fillMaxWidth().background(SurfaceBlue, RoundedCornerShape(14.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.MusicNote, null, tint = Sky)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(item.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(item.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
-                        }
-                        IconButton(onClick = {
-                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/watch?v=" + item.videoId)))
-                        }) { Icon(Icons.Default.OpenInNew, null, tint = Sky) }
-                    }
-                }
-            }
-
+            Text(subtitle, color = PersonaColors.InkMuted, fontSize = 11.sp)
         }
-
-        if (selected != null) {
-            Row(
-                Modifier.fillMaxWidth().background(SurfaceBlue, RoundedCornerShape(16.dp)).padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.Album, null, tint = Sky, modifier = Modifier.size(30.dp))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(selected!!.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                    Text(selected!!.artist, color = Muted, fontSize = 11.sp)
-                }
-                IconButton(onClick = { togglePlayback(); isPlaying = !isPlaying }) {
-                    Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Sky)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-
-        NavigationBar(containerColor = Navy, contentColor = Sky) {
-            NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.LibraryMusic, null) }, label = { Text("Library") })
-            NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Explore, null) }, label = { Text("Discover") })
+        IconButton(onClick = onSettings) {
+            Icon(Icons.Default.Settings, "Pengaturan", tint = PersonaColors.InkMuted)
         }
     }
+}
+
+private fun audioPermission(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_AUDIO
+    else Manifest.permission.READ_EXTERNAL_STORAGE
+
+private fun hasAudioPermission(context: android.content.Context): Boolean =
+    ContextCompat.checkSelfPermission(context, audioPermission()) == PackageManager.PERMISSION_GRANTED
+
+private fun hasNetwork(context: android.content.Context): Boolean {
+    val manager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        ?: return true
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }

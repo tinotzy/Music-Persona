@@ -1,7 +1,13 @@
 {
   "name": "music-persona-backend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
+  "description": "Music Persona metadata/discovery API for the Android app (Vercel Serverless Function).",
+  "main": "api/index.js",
+  "scripts": {
+    "dev": "node scripts/dev-server.js",
+    "smoke": "node scripts/smoke-test.js"
+  },
   "engines": {
     "node": ">=20"
   }

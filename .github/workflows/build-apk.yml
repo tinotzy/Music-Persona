@@ -1,26 +1,108 @@
 name: Build Music Persona APK
+
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - 'arena/**'
+      - 'feature/**'
+  pull_request:
+
 permissions:
   contents: read
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  backend:
+    name: Backend contract checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Syntax check
+        run: node --check api/index.js
+
+      - name: Local handler smoke test (validation paths only)
+        run: |
+          node -e "
+            const handler = require('./api/index.js');
+            const res = { statusCode: 0, headers: {}, setHeader(k,v){this.headers[k]=v;}, getHeader(k){return this.headers[k];},
+              status(c){this.statusCode=c; return this;}, json(p){ this.body=p; return this;}, end(){return this;} };
+            (async () => {
+              await handler({ method: 'GET', query: {} }, res);
+              if (res.statusCode !== 200 || !res.body.service) throw new Error('health endpoint failed');
+              const bad = { ...res, statusCode: 0, body: null };
+              await handler({ method: 'GET', query: { action: 'search', q: '' } }, bad);
+              if (bad.statusCode !== 400) throw new Error('empty q must return 400, got ' + bad.statusCode);
+              const unknown = { ...res, statusCode: 0, body: null };
+              await handler({ method: 'GET', query: { action: 'nope' } }, unknown);
+              if (unknown.statusCode !== 400 || !Array.isArray(unknown.body.available)) throw new Error('unknown action contract broken');
+              const options = { ...res, statusCode: 0 };
+              await handler({ method: 'OPTIONS', query: {} }, options);
+              if (options.headers['Access-Control-Allow-Origin'] !== '*') throw new Error('CORS header missing');
+              console.log('backend contract checks passed');
+            })().catch(e => { console.error(e); process.exit(1); });
+          "
+
+  build:
+    name: Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
+      - name: Generate Gradle wrapper
+        run: gradle wrapper --gradle-version 8.9 --distribution-type bin
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
       - name: Build debug APK
-        run: gradle :app:assembleDebug
-      - uses: actions/upload-artifact@v4
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Verify APK
+        run: |
+          ls -la app/build/outputs/apk/debug/
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | head -5
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
         with:
           name: Music-Persona-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports
+          path: |
+            app/build/reports/**
+            app/build/outputs/logs/**
+          if-no-files-found: ignore
+          retention-days: 7

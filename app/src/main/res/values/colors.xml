@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="persona_canvas">#050B14</color>
+    <color name="persona_surface">#0C1725</color>
+    <color name="persona_accent">#6FD3C7</color>
+    <color name="persona_ink">#E8F1F8</color>
+</resources>
