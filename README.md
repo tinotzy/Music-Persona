@@ -37,11 +37,20 @@ Served by `api/index.js`, surfaced in the **Jelajah / Discover** tab:
 | Lyrics | `?action=lyrics&title=…&artist=…` | Lyrics card in Now Playing + lyrics sheet |
 | Free/CC audio search | `?action=archive&q=…` | "Audio gratis — Internet Archive" |
 | Free/CC album detail | `?action=archive_item&id=…` | Free audio screen |
+| Audius search | `?action=audius&mode=search&q=…` | "Audius" shelf on Discover, streamed in-app |
+| Audius trending | `?action=audius&mode=trending&limit=20` | default Audius shelf |
+| Audius track | `?action=audius_track&id=<trackId>` | single-track refresh |
 | Health | `?action=health` | Settings → "Uji koneksi" |
 
 ### Legal online playback
 - **Playable inside the app:** Internet Archive items that are published as free /
   Creative-Commons audio. The backend returns direct HTTPS `streamUrl`s that ExoPlayer streams.
+- **Playable inside the app:** [Audius](https://audius.co) tracks. Audius publishes a key-free
+  public discovery API and explicitly allows third-party apps to stream the catalogue, so the
+  shelf on **Jelajah → AUDIUS** searches, plays, queues and skips tracks with the same player used
+  for local files. The backend route is `?action=audius`; when the deployment is unreachable the
+  app calls `discoveryprovider.audius.co` directly (public, no key, no account) so streaming keeps
+  working — nothing secret is embedded either way.
 - **Not playable inside the app (by design):** YouTube Music catalogue items. The backend never
   resolves, proxies or bundles YouTube audio streams — that would bypass platform access controls
   and breach YouTube's Terms of Service. The app therefore shows YouTube Music catalogue metadata
@@ -72,6 +81,9 @@ Served by `api/index.js`, surfaced in the **Jelajah / Discover** tab:
 
 ```bash
 BASE=https://<your-deployment>
+
+curl "$BASE/api?action=audius&mode=trending&limit=5"
+curl "$BASE/api?action=audius&mode=search&q=lofi"
 
 curl "$BASE/api?action=health"
 curl "$BASE/api?action=search&q=coldplay&filter=songs"
