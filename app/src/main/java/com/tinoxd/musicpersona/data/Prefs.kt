@@ -93,7 +93,8 @@ class Prefs(context: Context) {
     fun createPlaylist(name: String): Playlist {
         val playlist = Playlist(
             id = "pl_" + System.currentTimeMillis().toString(36),
-            name = name.trim().ifBlank { "New playlist" }
+            name = name.trim().ifBlank { "New playlist" },
+            trackKeys = emptyList()
         )
         savePlaylists(_playlists.value + playlist)
         return playlist

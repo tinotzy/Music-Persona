@@ -358,7 +358,7 @@ class PlayerController(
             title = meta.title?.toString() ?: "Unknown title",
             artist = meta.artist?.toString() ?: "Unknown artist",
             album = meta.albumTitle?.toString().orEmpty(),
-            durationMs = meta.durationMs.takeIf { it > 0L } ?: 0L,
+            durationMs = (meta.durationMs ?: 0L).takeIf { it > 0L } ?: 0L,
             uri = uri?.toString().orEmpty(),
             artworkUri = meta.artworkUri?.toString(),
             isLocal = uri?.scheme == "content",

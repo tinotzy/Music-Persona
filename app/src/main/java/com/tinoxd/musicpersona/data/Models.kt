@@ -56,7 +56,7 @@ data class LocalArtist(
 data class Playlist(
     val id: String,
     val name: String,
-    val trackKeys: List<String>,
+    val trackKeys: List<String> = emptyList(),
     val createdAt: Long = System.currentTimeMillis()
 ) {
     val trackCount: Int get() = trackKeys.size
