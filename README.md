@@ -133,11 +133,11 @@ allow installation from that source, and grant audio access on first launch.
 
 | Check | Where | Result |
 | --- | --- | --- |
-| Kotlin/Compose compilation | Actions → "Debug APK" job | ✅ passing (run 48856627185, commit of build-20) |
+| Kotlin/Compose compilation | Actions → "Debug APK" job | ✅ passing (run 48859886245, Audius streaming commit) |
 | JVM unit tests (`TrackFormattingTest`, `ApiResultTest`) | Actions → "Run unit tests" | ✅ passing |
 | APK manifest/permissions assertions | Actions → "Verify APK" | ✅ passing — see `ci-logs/apk-info.log` |
 | Backend syntax + local contract checks | Actions → "Backend contract checks" | ✅ passing |
-| APK artifact + GitHub Release | Actions / Releases | ✅ `build-20` → `app-debug.apk` (20.8 MB) |
+| APK artifact + GitHub Release | Actions / Releases | ✅ `build-24` → `app-debug.apk` (20.8 MB) |
 | Live backend calls (YouTube Music search, track, lyrics, archive.org) | Actions → "Live API" job | ⚠️ blocked — the Vercel project is behind **Deployment Protection** (SSO), so unauthenticated clients (and the smoke job) get an HTML login page. See "Backend access" below. |
 
 ### Backend access (the one remaining external blocker)
@@ -155,7 +155,9 @@ Once that is done the app needs no rebuild if `music-api.persona-ai.my.id` (alre
 project) resolves; otherwise re-run the workflow with the `api_base` input pointing at the public
 domain, or set the backend URL in **Pengaturan → Backend**. Until then the Discover tab shows a
 clear error state ("Backend menolak akses (HTTP 401/403) — deployment masih dilindungi Deployment
-Protection") instead of pretending to work. Local playback is unaffected.
+Protection") instead of pretending to work. Local playback is unaffected, and **Audius streaming is
+unaffected too**: when the backend is unreachable the app queries `discoveryprovider.audius.co`
+directly (public API, no key, no account), so the online shelf keeps playing.
 
 ### What has *not* been verified
 
