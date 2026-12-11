@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,6 +116,7 @@ private fun PersonaScreen(
     var query by remember { mutableStateOf("") }
     var hasPermission by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -127,7 +129,7 @@ private fun PersonaScreen(
 
     LaunchedEffect(Unit) {
         hasPermission = ContextCompat.checkSelfPermission(
-            androidx.compose.ui.platform.LocalContext.current,
+            context,
             audioPermission
         ) == PackageManager.PERMISSION_GRANTED
     }
