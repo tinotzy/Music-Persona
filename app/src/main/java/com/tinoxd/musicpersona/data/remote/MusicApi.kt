@@ -270,12 +270,87 @@ class MusicApi(
             }
         }
 
+    /**
+     * Audius is the one catalogue the app streams itself, so it must stay usable even when the
+     * deployed backend is unreachable: the official discovery API is public and key-free, so the
+     * app falls back to it directly. Nothing secret or authenticated is involved.
+     */
     suspend fun audiusSearch(query: String): ApiResult<List<AudiusTrack>> = withContext(Dispatchers.IO) {
-        parseAudius(get("audius", mapOf("mode" to "search", "q" to query)))
+        val viaBackend = parseAudius(get("audius", mapOf("mode" to "search", "q" to query)))
+        if (viaBackend is ApiResult.Success) viaBackend else audiusDirect(search = query, trending = false)
     }
 
     suspend fun audiusTrending(): ApiResult<List<AudiusTrack>> = withContext(Dispatchers.IO) {
-        parseAudius(get("audius", mapOf("mode" to "trending", "limit" to "20")))
+        val viaBackend = parseAudius(get("audius", mapOf("mode" to "trending", "limit" to "20")))
+        if (viaBackend is ApiResult.Success) viaBackend else audiusDirect(search = null, trending = true)
+    }
+
+    /** Direct call to the public Audius discovery API (used only when our backend is unreachable). */
+    private fun audiusDirect(search: String?, trending: Boolean): ApiResult<List<AudiusTrack>> {
+        val url = if (trending) {
+            "$AUDIUS_API/tracks/trending?app_name=$AUDIUS_APP&limit=20"
+        } else {
+            "$AUDIUS_API/tracks/search?app_name=$AUDIUS_APP&limit=20&query=${encode(search.orEmpty())}"
+        }
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12_000
+                readTimeout = 20_000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "MusicPersona-Android/2.0")
+            }
+            val status = connection.responseCode
+            val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299 || body.isBlank()) {
+                return failure(
+                    "Audius tidak bisa dihubungi (HTTP $status).",
+                    "Backend Music Persona belum bisa diakses dan koneksi langsung ke Audius gagal.",
+                    status
+                )
+            }
+            val json = runCatching { JSONObject(body) }.getOrNull()
+                ?: return failure("Audius mengirim respons yang tidak dikenali.")
+            parseAudius(ApiResult.Success(JSONObject().put("tracks", rewriteAudius(json.optJSONArray("data")))))
+        } catch (error: IOException) {
+            failure(
+                "Tidak bisa menghubungi Audius: ${error.message ?: "jaringan bermasalah"}.",
+                "Periksa koneksi internet perangkat."
+            )
+        } catch (error: Exception) {
+            failure(error.message ?: "Gagal memuat katalog Audius.")
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    /** Converts raw Audius API tracks into the same shape the backend returns. */
+    private fun rewriteAudius(array: JSONArray?): JSONArray {
+        val out = JSONArray()
+        if (array == null) return out
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val id = item.optString("id")
+            if (id.isBlank()) continue
+            val artwork = item.optJSONObject("artwork")
+            out.put(
+                JSONObject()
+                    .put("id", id)
+                    .put("title", item.optString("title", "Untitled"))
+                    .put("artist", item.optJSONObject("user")?.optString("name")?.takeIf { it.isNotBlank() }
+                        ?: item.optJSONObject("user")?.optString("handle").orEmpty().ifBlank { "Audius" })
+                    .put("genre", item.optString("genre"))
+                    .put("durationSeconds", item.optInt("duration", 0))
+                    .put("artwork", artwork?.optString("480x480")?.takeIf { it.isNotBlank() }
+                        ?: artwork?.optString("150x150").orEmpty())
+                    .put("permalink", if (item.optString("permalink").isNotBlank()) "https://audius.co${item.optString("permalink")}" else "")
+                    .put("streamUrl", "$AUDIUS_API/tracks/${encode(id)}/stream?app_name=$AUDIUS_APP")
+                    .put("isStreamable", item.optBoolean("is_streamable", true))
+            )
+        }
+        return out
     }
 
     private fun parseAudius(payload: ApiResult<JSONObject>): ApiResult<List<AudiusTrack>> = when (payload) {
@@ -449,6 +524,8 @@ class MusicApi(
     )
 
     companion object {
+        private const val AUDIUS_API = "https://discoveryprovider.audius.co/v1"
+        private const val AUDIUS_APP = "MusicPersona"
         const val YOUTUBE_MUSIC_WEB = "https://music.youtube.com/watch?v="
         const val YOUTUBE_MUSIC_SEARCH = "https://music.youtube.com/search?q="
 
