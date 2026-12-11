@@ -1,0 +1,20 @@
+# Live API smoke 2026-12-11T18:54:41Z
+```
+Target: https://music-persona-api.vercel.app
+
+[FAIL] health — missing service field
+[FAIL] search songs — bad status
+[FAIL] search all (grouped) — bad status
+[FAIL] search albums — bad status
+[FAIL] search playlists — bad status
+[FAIL] search validation rejects empty q — expected 400, got 404
+[FAIL] unknown action returns 400 — expected 400 with available list
+[FAIL] track metadata — bad status
+[PASS] track validation rejects bad id — HTTP 404
+[FAIL] lyrics (known song) — bad status
+[FAIL] archive.org legal audio search — bad status
+[FAIL] CORS preflight contract — bad status
+
+1/12 checks passed.
+Failed checks: health, search songs, search all (grouped), search albums, search playlists, search validation rejects empty q, unknown action returns 400, track metadata, lyrics (known song), archive.org legal audio search, CORS preflight contract
+```
