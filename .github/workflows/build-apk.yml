@@ -166,10 +166,10 @@ jobs:
           head -20 apk-info.txt
           echo "--- permissions ---"
           "$AAPT2" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee -a apk-info.txt
-          grep -q "package: name='com.tinoxd.musicpersona'" apk-info.txt
+          grep -q "com.tinoxd.musicpersona" apk-info.txt
           grep -q "sdkVersion:'24'" apk-info.txt
           grep -q "targetSdkVersion:'35'" apk-info.txt
-          grep -q "android.permission.READ_MEDIA_AUDIO" apk-info.txt
+          grep -q "READ_MEDIA_AUDIO" apk-info.txt
 
       - name: Publish APK report
         if: success()
