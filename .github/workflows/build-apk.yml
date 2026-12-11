@@ -2,6 +2,12 @@ name: Build Music Persona APK
 
 on:
   workflow_dispatch:
+    inputs:
+      api_base:
+        description: 'Backend base URL to smoke test'
+        required: false
+        default: 'https://music-persona-api-prod.vercel.app'
+
   push:
     branches:
       - main
@@ -69,14 +75,18 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Wait for Vercel deployment of this commit
+      - name: Resolve backend URL
         id: target
         env:
-          VERCEL_PROJECT: ${{ vars.VERCEL_PROJECT }}
+          INPUT_BASE: ${{ inputs.api_base }}
         run: |
-          BASE="${VERCEL_PROJECT:-music-persona-api}"
-          if [ -z "${BASE}" ]; then echo "no project configured"; exit 0; fi
-          echo "url=https://${BASE}.vercel.app" >> "$GITHUB_OUTPUT"
+          if [ -n "${INPUT_BASE}" ]; then
+            echo "url=${INPUT_BASE}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ vars.VERCEL_API_BASE }}" ]; then
+            echo "url=${{ vars.VERCEL_API_BASE }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "url=https://music-persona-api-prod.vercel.app" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Smoke test deployed API
         if: steps.target.outputs.url != ''

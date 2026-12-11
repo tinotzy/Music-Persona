@@ -29,7 +29,14 @@ class MusicPersonaApp : Application() {
         instance = this
         prefs = Prefs(this)
         library = LocalMusicRepository(this)
-        api = MusicApi { resolveApiBase() }
+        api = MusicApi(
+            baseProvider = { resolveApiBase() },
+            fallbackProvider = {
+                // If the user has not overridden the backend, fall back to the public domain when
+                // the primary deployment host is unreachable or gated by deployment protection.
+                if (prefs.apiBase.value.isBlank()) BuildConfig.FALLBACK_API_BASE else ""
+            }
+        )
         player = PlayerController(this, prefs)
         player.connect()
     }

@@ -16,7 +16,10 @@ android {
         versionName = "2.0.0"
         vectorDrawables { useSupportLibrary = true }
         // Deployed backend (Vercel). Overridable at runtime in Settings.
-        buildConfigField("String", "DEFAULT_API_BASE", "\"https://music-persona-api.vercel.app\"")
+        buildConfigField("String", "DEFAULT_API_BASE", "\"https://music-persona-api-prod.vercel.app\"")
+        // Secondary endpoint for the same deployment (public custom domain). Used only if the
+        // primary host is unreachable or blocked by deployment protection.
+        buildConfigField("String", "FALLBACK_API_BASE", "\"https://music-api.persona-ai.my.id\"")
     }
 
     buildTypes {

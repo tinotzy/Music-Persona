@@ -121,17 +121,12 @@ data class FreeAudioPage(
  * bounded timeout, JSON validation, and a typed error surface. No credentials are ever stored in
  * the APK.
  */
-class MusicApi(private val baseProvider: () -> String) {
+class MusicApi(
+    private val baseProvider: () -> String,
+    private val fallbackProvider: () -> String = { "" }
+) {
 
     private val lock = Any()
-
-    private fun base(): String {
-        val raw = baseProvider().trim().trimEnd('/')
-        require(raw.startsWith("https://") || raw.startsWith("http://")) {
-            "Backend URL belum diatur. Buka Pengaturan → Backend."
-        }
-        return raw
-    }
 
     suspend fun health(): ApiResult<Boolean> = withContext(Dispatchers.IO) {
         get("health").let { result ->
@@ -298,8 +293,17 @@ class MusicApi(private val baseProvider: () -> String) {
     // ------------------------------------------------------------------ internals
 
     private fun get(action: String, params: Map<String, String> = emptyMap()): ApiResult<JSONObject> {
+        val primary = request(action, baseProvider(), params)
+        if (primary is ApiResult.Success || primary is ApiResult.Failure && primary.status != null) return primary
+        val fallback = fallbackProvider().trim().trimEnd('/')
+        if (fallback.isBlank() || fallback == baseProvider().trim().trimEnd('/')) return primary
+        val secondary = request(action, fallback, params)
+        return if (secondary is ApiResult.Success) secondary else primary
+    }
+
+    private fun request(action: String, baseUrl: String, params: Map<String, String>): ApiResult<JSONObject> {
         val url = synchronized(lock) {
-            val builder = StringBuilder(base()).append("/api?action=").append(encode(action))
+            val builder = StringBuilder(baseUrl).append("/api?action=").append(encode(action))
             params.forEach { (key, value) -> builder.append('&').append(encode(key)).append('=').append(encode(value)) }
             builder.toString()
         }
@@ -317,7 +321,7 @@ class MusicApi(private val baseProvider: () -> String) {
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (body.isBlank()) {
-                return failure("Backend tidak mengirim data (HTTP $status).")
+                return failure("Backend tidak mengirim data (HTTP $status).", status = if (status >= 400) status else null)
             }
             val json = runCatching { JSONObject(body) }.getOrElse {
                 return failure("Respons backend bukan JSON yang valid.", status = status)
@@ -331,11 +335,11 @@ class MusicApi(private val baseProvider: () -> String) {
             }
             ApiResult.Success(json.optJSONObject("data") ?: JSONObject())
         } catch (error: IOException) {
-            failure("Tidak bisa menghubungi backend: ${error.message ?: "jaringan bermasalah"}.")
+            failure("Tidak bisa menghubungi backend: ${error.message ?: "jaringan bermasalah"}.", status = null)
         } catch (error: SecurityException) {
-            failure("Izin jaringan ditolak oleh sistem.")
+            failure("Izin jaringan ditolak oleh sistem.", status = null)
         } catch (error: Exception) {
-            failure(error.message ?: "Terjadi kesalahan tak terduga.")
+            failure(error.message ?: "Terjadi kesalahan tak terduga.", status = null)
         } finally {
             connection?.disconnect()
         }
