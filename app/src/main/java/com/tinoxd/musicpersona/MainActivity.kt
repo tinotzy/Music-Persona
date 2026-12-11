@@ -34,6 +34,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONObject
+import org.json.JSONArray
 
 private val Navy = Color(0xFF071321)
 private val SurfaceBlue = Color(0xFF102238)
@@ -41,6 +47,28 @@ private val Sky = Color(0xFF65B7FF)
 private val Muted = Color(0xFF91A6BA)
 
 data class Song(val id: Long, val title: String, val artist: String, val uri: Uri)
+data class OnlineSong(val title: String, val artist: String, val videoId: String)
+private suspend fun searchOnline(apiBase: String, query: String): List<OnlineSong> = withContext(Dispatchers.IO) {
+    val base = apiBase.trim().trimEnd('/')
+    require(base.startsWith("https://")) { "Masukkan URL backend HTTPS Vercel." }
+    val encoded = URLEncoder.encode(query, "UTF-8")
+    val connection = URL(base + "/api?action=search&filter=songs&q=" + encoded).openConnection() as HttpURLConnection
+    connection.connectTimeout = 20000
+    connection.readTimeout = 30000
+    try {
+        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        if (root.optInt("status") != 200) throw IllegalStateException(root.optString("error", "Pencarian gagal"))
+        val array = root.optJSONArray("data") ?: JSONArray()
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val artist = item.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty().ifBlank { "Unknown artist" }
+                val id = item.optString("videoId")
+                if (id.isNotBlank() && id != "null") add(OnlineSong(item.optString("title", "Unknown title"), artist, id))
+            }
+        }
+    } finally { connection.disconnect() }
+}
 
 class MainActivity : ComponentActivity() {
     private lateinit var player: ExoPlayer
@@ -114,6 +142,11 @@ private fun PersonaScreen(
     var songs by remember { mutableStateOf(emptyList<Song>()) }
     var selected by remember { mutableStateOf<Song?>(null) }
     var query by remember { mutableStateOf("") }
+    var apiBase by remember { mutableStateOf("") }
+    var onlineSongs by remember { mutableStateOf(emptyList<OnlineSong>()) }
+    var searching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     var hasPermission by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -226,20 +259,37 @@ private fun PersonaScreen(
                     focusedTextColor = Color.White, unfocusedTextColor = Color.White
                 )
             )
-            Spacer(Modifier.height(14.dp))
-            Column(Modifier.fillMaxWidth().background(SurfaceBlue, RoundedCornerShape(18.dp)).padding(18.dp)) {
-                Icon(Icons.Default.CloudQueue, null, tint = Sky, modifier = Modifier.size(28.dp))
-                Spacer(Modifier.height(10.dp))
-                Text("YouTube Music catalogue", color = Color.White, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    "The scraper you supplied will be adapted into a backend for search, artists, albums, playlists, charts and metadata. Online playback is not connected in this first build.",
-                    color = Muted, fontSize = 12.sp, lineHeight = 18.sp
-                )
-                Spacer(Modifier.height(12.dp))
-                Text("Backend: not connected yet", color = Color(0xFFFFC66D), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = apiBase, onValueChange = { apiBase = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("https://nama-project.vercel.app", color = Muted) }, label = { Text("Backend URL Vercel") }, singleLine = true)
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = {
+                if (query.isNotBlank()) scope.launch {
+                    searching = true
+                    searchError = null
+                    try { onlineSongs = searchOnline(apiBase, query) }
+                    catch (e: Exception) { searchError = e.message ?: "Gagal menghubungi backend" }
+                    finally { searching = false }
+                }
+            }, enabled = query.isNotBlank() && !searching, modifier = Modifier.fillMaxWidth()) {
+                Text(if (searching) "Searching…" else "Search YouTube Music")
             }
-            Spacer(Modifier.weight(1f))
+            searchError?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 12.sp) }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(onlineSongs, key = { it.videoId }) { item ->
+                    Row(Modifier.fillMaxWidth().background(SurfaceBlue, RoundedCornerShape(14.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.MusicNote, null, tint = Sky)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
+                        }
+                        IconButton(onClick = {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/watch?v=" + item.videoId)))
+                        }) { Icon(Icons.Default.OpenInNew, null, tint = Sky) }
+                    }
+                }
+            }
+
         }
 
         if (selected != null) {
