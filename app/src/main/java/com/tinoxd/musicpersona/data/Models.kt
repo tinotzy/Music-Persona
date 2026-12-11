@@ -18,7 +18,7 @@ data class Track(
     val videoId: String? = null,
     val source: Source = Source.LOCAL
 ) {
-    enum class Source { LOCAL, ARCHIVE }
+    enum class Source { LOCAL, ARCHIVE, AUDIUS }
 
     val isPlayable: Boolean get() = uri.startsWith("content://") || uri.startsWith("https://") || uri.startsWith("file://")
     val durationLabel: String get() = formatDuration(durationMs)

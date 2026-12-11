@@ -24,6 +24,8 @@ const YTM_WEB_CLIENT_VERSION_FALLBACK = '1.20241209.01.00';
 const YTM_WEB_KEY_FALLBACK = 'AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30';
 const LRCLIB = 'https://lrclib.net';
 const ARCHIVE = 'https://archive.org';
+const AUDIUS_API = 'https://discoveryprovider.audius.co/v1';
+const AUDIUS_APP = 'MusicPersona';
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
@@ -755,6 +757,91 @@ async function archiveItem(identifier) {
   return cachePut(key, result, 30 * 60 * 1000);
 }
 
+
+/* ------------------------------------------- Audius (official public streaming API) */
+
+/**
+ * Audius (audius.co) publishes a public, key-free discovery API and explicitly allows
+ * third-party apps to stream its catalogue. Unlike YouTube, the stream endpoint it returns is a
+ * sanctioned public URL, so this is the one place where the app can play licensed-in-platform
+ * music inside the app without breaking any access control.
+ */
+async function audiusFetch(path, params = {}, ms = 12000) {
+  const query = new URLSearchParams({ app_name: AUDIUS_APP, ...params });
+  const response = await fetchWithTimeout(`${AUDIUS_API}${path}?${query.toString()}`, {
+    headers: { Accept: 'application/json', 'User-Agent': UA }
+  }, ms);
+  if (!response.ok) {
+    throw new ApiError(502, `Audius membalas HTTP ${response.status}.`, 'Layanan Audius sedang bermasalah.');
+  }
+  const json = await response.json();
+  return json?.data;
+}
+
+function mapAudiusTrack(track) {
+  if (!track || !track.id) return null;
+  const artwork =
+    track.artwork?.['480x480'] || track.artwork?.['150x150'] || track.artwork?.['1000x1000'] || null;
+  return {
+    id: track.id,
+    title: str(track.title, 300) || 'Untitled',
+    artist: str(track.user?.name || track.user?.handle, 200) || 'Audius',
+    handle: track.user?.handle ? str(track.user.handle, 80) : null,
+    album: str(track.album_backlink ? track.title : '', 300) || null,
+    genre: str(track.genre, 60) || null,
+    mood: str(track.mood, 60) || null,
+    durationSeconds: Number.isFinite(track.duration) ? track.duration : null,
+    duration: Number.isFinite(track.duration)
+      ? `${Math.floor(track.duration / 60)}:${String(track.duration % 60).padStart(2, '0')}`
+      : null,
+    playCount: Number.isFinite(track.play_count) ? track.play_count : null,
+    favoriteCount: Number.isFinite(track.favorite_count) ? track.favorite_count : null,
+    artwork,
+    streamUrl: `${AUDIUS_API}/tracks/${encodeURIComponent(track.id)}/stream?app_name=${AUDIUS_APP}`,
+    permalink: track.permalink ? `https://audius.co${track.permalink}` : null,
+    isStreamable: track.is_streamable !== false
+  };
+}
+
+async function audiusSearch(query, limit) {
+  const q = str(query, 200).trim();
+  if (!q) throw new ApiError(400, 'Parameter "q" wajib diisi.');
+  const rows = clampInt(limit, 1, 30, 20);
+  const key = `audius:search:${q.toLowerCase()}:${rows}`;
+  const cached = cacheGet(key);
+  if (cached) return cached;
+
+  const data = await audiusFetch('/tracks/search', { query: q, limit: String(rows) });
+  const tracks = (Array.isArray(data) ? data : []).map(mapAudiusTrack).filter(Boolean);
+  return cachePut(
+    key,
+    { query: q, source: 'Audius (official public API)', count: tracks.length, tracks },
+    TTL_CACHE
+  );
+}
+
+async function audiusTrending(limit) {
+  const rows = clampInt(limit, 1, 30, 20);
+  const key = `audius:trending:${rows}`;
+  const cached = cacheGet(key);
+  if (cached) return cached;
+  const data = await audiusFetch('/tracks/trending', { limit: String(rows) });
+  const tracks = (Array.isArray(data) ? data : []).map(mapAudiusTrack).filter(Boolean);
+  return cachePut(key, { source: 'Audius (official public API)', count: tracks.length, tracks }, 10 * 60 * 1000);
+}
+
+async function audiusTrack(id) {
+  const trackId = str(id, 80).trim();
+  if (!/^[A-Za-z0-9]{6,40}$/.test(trackId)) throw new ApiError(400, 'Parameter "id" tidak valid.');
+  const key = `audius:track:${trackId}`;
+  const cached = cacheGet(key);
+  if (cached) return cached;
+  const data = await audiusFetch(`/tracks/${encodeURIComponent(trackId)}`);
+  const track = mapAudiusTrack(data);
+  if (!track) throw new ApiError(404, 'Trek Audius tidak ditemukan.');
+  return cachePut(key, track, 10 * 60 * 1000);
+}
+
 /* ------------------------------------------------------------ HTTP entry */
 
 function send(res, status, payload, cacheControl) {
@@ -772,7 +859,7 @@ function send(res, status, payload, cacheControl) {
 const ACTIONS = [
   'health', 'search', 'track', 'detail', 'album', 'artist', 'playlist',
   'home', 'charts', 'explore', 'new_releases', 'moods',
-  'lyrics', 'archive', 'archive_item'
+  'lyrics', 'archive', 'archive_item', 'audius', 'audius_track'
 ];
 
 module.exports = async (req, res) => {
@@ -805,7 +892,8 @@ module.exports = async (req, res) => {
           notes: {
             metadata: 'YouTube Music catalogue metadata (search, detail, charts).',
             playback: 'No YouTube audio streams are resolved or proxied. Open items in the official YouTube Music app.',
-            legalAudio: 'Internet Archive free/Creative-Commons audio can be streamed directly.',
+            legalAudio:
+              'Audius (official public API) and Internet Archive free/Creative-Commons audio can be streamed directly.',
             lyrics: 'Lyrics via lrclib.net (community database).'
           }
         }, 'no-store');
@@ -853,6 +941,21 @@ module.exports = async (req, res) => {
           duration: query.duration
         });
         source = 'LRCLIB';
+        break;
+      }
+
+      case 'audius': {
+        const mode = str(query.mode || (query.q ? 'search' : 'trending'), 20).toLowerCase();
+        data = mode === 'trending'
+          ? await audiusTrending(query.limit)
+          : await audiusSearch(str(query.q || '', 200), query.limit);
+        source = 'Audius';
+        break;
+      }
+
+      case 'audius_track': {
+        data = await audiusTrack(str(query.id || '', 80));
+        source = 'Audius';
         break;
       }
 

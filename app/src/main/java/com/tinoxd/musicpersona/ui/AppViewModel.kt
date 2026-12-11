@@ -51,6 +51,8 @@ data class DiscoverState(
     val search: Loadable<SearchResults> = Loadable.Idle,
     val feed: Loadable<List<CatalogueShelf>> = Loadable.Idle,
     val freeAudio: Loadable<List<CatalogueItem>> = Loadable.Idle,
+    val audius: Loadable<List<com.tinoxd.musicpersona.data.remote.AudiusTrack>> = Loadable.Idle,
+    val audiusQuery: String = "",
     val recentQueries: List<String> = emptyList()
 )
 
@@ -224,6 +226,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             when (val result = app.api.feed("home")) {
                 is ApiResult.Success -> _discover.update { it.copy(feed = Loadable.Ready(result.value)) }
                 is ApiResult.Failure -> _discover.update { it.copy(feed = Loadable.Failed(result.message, result.hint)) }
+            }
+        }
+    }
+
+    fun updateAudiusQuery(query: String) = _discover.update { it.copy(audiusQuery = query) }
+
+    /** Audius is the one online catalogue the app may stream itself (official public API). */
+    fun loadAudius(query: String = "") {
+        val clean = query.trim()
+        _discover.update { it.copy(audius = Loadable.Loading, audiusQuery = clean) }
+        viewModelScope.launch {
+            val result = if (clean.isBlank()) app.api.audiusTrending() else app.api.audiusSearch(clean)
+            _discover.update {
+                it.copy(
+                    audius = when (result) {
+                        is ApiResult.Success -> Loadable.Ready(result.value)
+                        is ApiResult.Failure -> Loadable.Failed(result.message, result.hint)
+                    }
+                )
             }
         }
     }

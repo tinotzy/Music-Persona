@@ -105,6 +105,30 @@ data class FreeAudioTrack(
     )
 }
 
+/** One streamable Audius track (official public API, playback allowed). */
+data class AudiusTrack(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val genre: String?,
+    val durationMs: Long,
+    val artwork: String?,
+    val streamUrl: String,
+    val permalink: String?
+) {
+    fun toTrack(): Track = Track(
+        mediaId = "audius:$id",
+        title = title,
+        artist = artist,
+        album = genre ?: "Audius",
+        durationMs = durationMs,
+        uri = streamUrl,
+        artworkUri = artwork,
+        isLocal = false,
+        source = Track.Source.AUDIUS
+    )
+}
+
 data class FreeAudioPage(
     val title: String,
     val creator: String,
@@ -245,6 +269,40 @@ class MusicApi(
                 }.getOrElse { failure("Format respons lirik tidak dikenali.") }
             }
         }
+
+    suspend fun audiusSearch(query: String): ApiResult<List<AudiusTrack>> = withContext(Dispatchers.IO) {
+        parseAudius(get("audius", mapOf("mode" to "search", "q" to query)))
+    }
+
+    suspend fun audiusTrending(): ApiResult<List<AudiusTrack>> = withContext(Dispatchers.IO) {
+        parseAudius(get("audius", mapOf("mode" to "trending", "limit" to "20")))
+    }
+
+    private fun parseAudius(payload: ApiResult<JSONObject>): ApiResult<List<AudiusTrack>> = when (payload) {
+        is ApiResult.Failure -> payload
+        is ApiResult.Success -> runCatching {
+            val array = payload.value.optJSONArray("tracks") ?: JSONArray()
+            val tracks = ArrayList<AudiusTrack>(array.length())
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                val streamUrl = item.optString("streamUrl")
+                if (id.isBlank() || !streamUrl.startsWith("https://")) continue
+                if (!item.optBoolean("isStreamable", true)) continue
+                tracks += AudiusTrack(
+                    id = id,
+                    title = item.optString("title", "Untitled"),
+                    artist = item.optString("artist", "Audius"),
+                    genre = item.optString("genre").takeIf { it.isNotBlank() && it != "null" },
+                    durationMs = item.optInt("durationSeconds", 0) * 1000L,
+                    artwork = item.optString("artwork").takeIf { it.isNotBlank() && it != "null" },
+                    streamUrl = streamUrl,
+                    permalink = item.optString("permalink").takeIf { it.isNotBlank() && it != "null" }
+                )
+            }
+            ApiResult.Success(tracks)
+        }.getOrElse { failure("Format respons Audius tidak dikenali.") }
+    }
 
     suspend fun freeAudioSearch(query: String): ApiResult<List<CatalogueItem>> = withContext(Dispatchers.IO) {
         val payload = get("archive", mapOf("q" to query, "limit" to "18"))

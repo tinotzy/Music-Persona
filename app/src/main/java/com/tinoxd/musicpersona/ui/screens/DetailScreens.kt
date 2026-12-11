@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tinoxd.musicpersona.data.Track
+import com.tinoxd.musicpersona.data.remote.AudiusTrack
 import com.tinoxd.musicpersona.data.remote.CatalogueItem
 import com.tinoxd.musicpersona.data.remote.DetailPage
 import com.tinoxd.musicpersona.data.remote.FreeAudioPage
@@ -406,6 +408,151 @@ fun FreeAudioScreen(
                             fontSize = 10.sp,
                             modifier = Modifier.padding(16.dp)
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Audius shelf: the one online catalogue the app is allowed to stream itself (official public API).
+ * Tracks are playable in-app; the section is labelled so nothing is implied about other sources.
+ */
+@Composable
+fun AudiusSection(
+    state: Loadable<List<AudiusTrack>>,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    onPlayTrack: (List<Track>, Track) -> Unit,
+    onPlayAll: (List<Track>) -> Unit,
+    onPlayNext: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.MusicNote, null, tint = PersonaColors.Accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("AUDIUS — BISA DIPUTAR DI APP", color = PersonaColors.Accent, style = MaterialTheme.typography.labelSmall)
+        }
+        Text(
+            "Katalog resmi Audius (API publik). Streaming diizinkan, jadi lagu di bawah diputar langsung oleh Music Persona.",
+            color = PersonaColors.InkMuted,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = { Text("Cari di Audius…", color = PersonaColors.InkMuted, fontSize = 12.sp) },
+                shape = RoundedCornerShape(14.dp),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = PersonaColors.Accent.copy(alpha = 0.6f),
+                    unfocusedBorderColor = PersonaColors.Outline,
+                    focusedTextColor = PersonaColors.Ink,
+                    unfocusedTextColor = PersonaColors.Ink,
+                    cursorColor = PersonaColors.Accent
+                )
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(PersonaColors.Accent.copy(alpha = 0.16f))
+                    .clickable { onSearch(query) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) { Text("Cari", color = PersonaColors.Accent, fontSize = 12.sp) }
+        }
+        Spacer(Modifier.height(10.dp))
+        when (state) {
+            is Loadable.Idle -> Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.PlayArrow, null, tint = PersonaColors.Accent)
+            }
+            is Loadable.Loading -> LoadingState("Memuat Audius…", Modifier.height(110.dp))
+            is Loadable.Failed -> Column(Modifier.padding(vertical = 10.dp)) {
+                Text("Audius tidak bisa dimuat: ${state.message}", color = PersonaColors.Coral, fontSize = 11.sp)
+                if (state.hint != null) {
+                    Text(state.hint, color = PersonaColors.Sand, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Coba lagi",
+                    color = PersonaColors.Accent,
+                    fontSize = 11.sp,
+                    modifier = Modifier.clickable { onSearch(query) }
+                )
+            }
+            is Loadable.Ready<List<AudiusTrack>> -> {
+                val tracks = state.value.map { it.toTrack() }
+                if (tracks.isEmpty()) {
+                    Text(
+                        if (query.isBlank()) "Belum ada lagu trending dari Audius."
+                        else "Tidak ada lagu Audius untuk \"$query\".",
+                        color = PersonaColors.InkMuted,
+                        fontSize = 11.sp
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(PersonaColors.Accent)
+                                .clickable { onPlayAll(tracks) }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.PlayArrow, null, tint = PersonaColors.Canvas, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Putar semua (${tracks.size})", color = PersonaColors.Canvas, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    tracks.take(20).forEach { track ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onPlayTrack(tracks, track) }
+                                .padding(vertical = 6.dp, horizontal = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Artwork(track.artworkUri, Modifier.size(40.dp), cornerRadius = 9)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    track.title,
+                                    color = PersonaColors.Ink,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    track.artist + if (track.durationMs > 0) " • ${track.durationLabel}" else "",
+                                    color = PersonaColors.InkMuted,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = { onPlayNext(track) }, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    Icons.Default.PlayArrow,
+                                    "Putar berikutnya",
+                                    tint = PersonaColors.InkMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(onClick = { onAddToQueue(track) }, modifier = Modifier.size(30.dp)) {
+                                Text("+", color = PersonaColors.Accent, fontSize = 15.sp)
+                            }
+                        }
                     }
                 }
             }

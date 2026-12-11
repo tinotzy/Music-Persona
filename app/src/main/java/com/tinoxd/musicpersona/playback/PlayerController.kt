@@ -374,7 +374,11 @@ class PlayerController(
             uri = uri?.toString().orEmpty(),
             artworkUri = meta.artworkUri?.toString(),
             isLocal = uri?.scheme == "content",
-            source = if (uri?.scheme == "content") Track.Source.LOCAL else Track.Source.ARCHIVE
+            source = when {
+                uri?.scheme == "content" -> Track.Source.LOCAL
+                mediaId?.startsWith("audius:") == true -> Track.Source.AUDIUS
+                else -> Track.Source.ARCHIVE
+            }
         )
     }
 }

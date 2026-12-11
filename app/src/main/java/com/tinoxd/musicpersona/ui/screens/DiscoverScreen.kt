@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tinoxd.musicpersona.data.Track
+import com.tinoxd.musicpersona.data.remote.AudiusTrack
 import com.tinoxd.musicpersona.data.remote.CatalogueItem
 import com.tinoxd.musicpersona.data.remote.CatalogueShelf
 import com.tinoxd.musicpersona.data.remote.SearchResults
@@ -72,8 +75,18 @@ fun DiscoverScreen(
     onLoadFeed: () -> Unit,
     onLoadFreeAudio: (String) -> Unit,
     onOpenFreeAudio: (String) -> Unit,
+    audius: Loadable<List<AudiusTrack>>,
+    audiusQuery: String,
+    onAudiusQueryChange: (String) -> Unit,
+    onAudiusSearch: (String) -> Unit,
+    onPlayAudius: (List<Track>, Track) -> Unit,
+    onPlayAllAudius: (List<Track>) -> Unit,
+    onAudiusPlayNext: (Track) -> Unit,
+    onAudiusAddToQueue: (Track) -> Unit,
+    onLoadAudius: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    LaunchedEffect(Unit) { onLoadAudius() }
     Column(modifier.fillMaxSize()) {
         OutlinedTextField(
             value = discover.query,
@@ -123,7 +136,15 @@ fun DiscoverScreen(
                 onOpenItem = onOpenItem,
                 onOpenFreeAudio = onOpenFreeAudio,
                 onQueryChange = onQueryChange,
-                onSearch = onSearch
+                onSearch = onSearch,
+                audius = audius,
+                audiusQuery = audiusQuery,
+                onAudiusQueryChange = onAudiusQueryChange,
+                onAudiusSearch = onAudiusSearch,
+                onPlayAudius = onPlayAudius,
+                onPlayAllAudius = onPlayAllAudius,
+                onAudiusPlayNext = onAudiusPlayNext,
+                onAudiusAddToQueue = onAudiusAddToQueue
             )
 
             is Loadable.Loading -> LoadingState("Mencari di katalog…")

@@ -297,7 +297,30 @@ private fun PersonaRoot(viewModel: AppViewModel) {
                             },
                             onLoadFeed = { viewModel.loadFeed() },
                             onLoadFreeAudio = { viewModel.loadFreeAudio(it) },
-                            onOpenFreeAudio = { overlay = Overlay.FreeAudio(it) }
+                            onOpenFreeAudio = { overlay = Overlay.FreeAudio(it) },
+                            audius = discover.value.audius,
+                            audiusQuery = discover.value.audiusQuery,
+                            onAudiusQueryChange = { viewModel.updateAudiusQuery(it) },
+                            onAudiusSearch = { query ->
+                                if (!hasNetwork(context)) {
+                                    viewModel.notify("Tidak ada koneksi internet.")
+                                } else {
+                                    viewModel.loadAudius(query)
+                                }
+                            },
+                            onPlayAudius = { tracks, track -> viewModel.playTrack(tracks, track) },
+                            onPlayAllAudius = { tracks ->
+                                if (tracks.isEmpty()) viewModel.notify("Belum ada lagu Audius untuk diputar.")
+                                else viewModel.playTrack(tracks, tracks.first())
+                            },
+                            onAudiusPlayNext = { viewModel.playNext(it) },
+                            onAudiusAddToQueue = { viewModel.addToQueue(it) },
+                            onLoadAudius = {
+                                if (discover.value.audius is Loadable.Idle) {
+                                    if (hasNetwork(context)) viewModel.loadAudius("")
+                                    else viewModel.notify("Tidak ada koneksi internet — Audius butuh jaringan.")
+                                }
+                            }
                         )
 
                         Tab.Playlists -> PlaylistsScreen(
