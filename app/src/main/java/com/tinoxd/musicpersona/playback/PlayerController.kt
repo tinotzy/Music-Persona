@@ -98,6 +98,7 @@ class PlayerController(
                 _state.update { it.copy(connected = true, error = null) }
                 syncFromPlayer(built)
                 startProgressUpdates()
+                restoreQueueIntoPlayer(built)
                 pendingQueue?.let { (tracks, index) ->
                     pendingQueue = null
                     playQueue(tracks, index)
@@ -123,19 +124,24 @@ class PlayerController(
         _state.update { it.copy(connected = false, isPlaying = false) }
     }
 
-    fun restoreQueue() {
+    /**
+     * Rebuilds the previous session's queue without starting playback, so reopening the app
+     * shows the last track paused at the last position.
+     */
+    fun restoreQueue() = controller?.let { restoreQueueIntoPlayer(it) }
+
+    private fun restoreQueueIntoPlayer(player: MediaController) {
+        if (player.mediaItemCount > 0) return
         val (tracks, index, position) = prefs.loadQueue()
         if (tracks.isEmpty()) return
-        _state.update { it.copy(queue = tracks, currentIndex = index.coerceIn(0, tracks.lastIndex), positionMs = position) }
-        controller?.let { player ->
-            if (player.mediaItemCount == 0) {
-                val items = tracks.filter { it.isPlayable }.map { it.toMediaItem() }
-                if (items.isNotEmpty()) {
-                    player.setMediaItems(items, index.coerceIn(0, items.lastIndex), position)
-                    player.prepare()
-                    player.pause()
-                }
-            }
+        val playable = tracks.filter { it.isPlayable }
+        if (playable.isEmpty()) return
+        val target = index.coerceIn(0, playable.lastIndex)
+        _state.update { it.copy(queue = playable, currentIndex = target, positionMs = position) }
+        runCatching {
+            player.setMediaItems(playable.map { it.toMediaItem() }, target, position.coerceAtLeast(0L))
+            player.prepare()
+            player.pause()
         }
     }
 
@@ -185,10 +191,16 @@ class PlayerController(
         if (player.isPlaying) {
             player.pause()
         } else {
-            if (player.playbackState == Player.STATE_IDLE || player.mediaItemCount == 0) {
-                pendingQueue?.let { (tracks, index) -> playQueue(tracks, index) } ?: return
-            } else {
-                player.play()
+            val pending = pendingQueue
+            when {
+                pending != null -> playQueue(pending.first, pending.second)
+                player.mediaItemCount == 0 && _state.value.queue.isNotEmpty() ->
+                    playQueue(_state.value.queue, _state.value.currentIndex.coerceAtLeast(0))
+                player.playbackState == Player.STATE_IDLE -> {
+                    player.prepare()
+                    player.play()
+                }
+                else -> player.play()
             }
         }
     }

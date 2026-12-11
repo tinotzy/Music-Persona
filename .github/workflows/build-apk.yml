@@ -112,6 +112,19 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Publish APK to GitHub Releases
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          NOTES="Music Persona debug APK built from \`${GITHUB_SHA::7}\` (run #${{ github.run_number }}). Install with: adb install app-debug.apk or tap the APK on your phone (allow install from this source)."
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" app/build/outputs/apk/debug/app-debug.apk \
+            --title "Music Persona APK ${TAG}" \
+            --notes "$NOTES" \
+            --target "${GITHUB_SHA}"
+
       - name: Upload build reports on failure
         if: failure()
         uses: actions/upload-artifact@v4

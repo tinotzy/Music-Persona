@@ -1,9 +1,116 @@
 # Music Persona
 
-Native Android hybrid music-player project using Kotlin and Jetpack Compose.
+Native Android music player (Kotlin · Jetpack Compose · Media3 ExoPlayer) with a catalogue
+discovery layer served by a Vercel serverless backend.
 
-First build includes local audio scanning via MediaStore, playback with AndroidX Media3 ExoPlayer, a navy-blue Library/Discover interface, and GitHub Actions APK builds.
+| Part | Path | Status |
+| --- | --- | --- |
+| Android app | `app/` | Builds a debug APK in GitHub Actions |
+| Backend | `api/index.js` | Deployed on Vercel (Node 20 serverless function) |
+| Tests | `app/src/test`, `scripts/` | JVM unit tests + API contract/smoke tests |
 
-The supplied YouTube Music scraper is a Node.js CLI, not an Android SDK or HTTP API. It needs backend adaptation before online search/catalogue can be connected. This build marks online features as not configured; it does not pretend streaming works. Do not embed scraper cookies or API keys in the APK. Online playback/downloads must comply with platform terms and copyright permissions.
+---
 
-Push to main or run the Build Music Persona APK workflow. Download the Music-Persona-debug artifact.
+## What the app does
+
+### Local library (fully functional)
+- MediaStore scan of every audio file the device exposes (`IS_MUSIC`, > 15 s), with title,
+  artist, album, duration and album artwork.
+- Search across title/artist/album, plus **Songs / Albums / Artists / Favourites** sections.
+- Play, pause, next, previous, seek, **shuffle**, **repeat off / all / one**.
+- Persistent queue with reorder, remove, "play next", "add to queue", restored on next launch.
+- Background playback through a `MediaSessionService`: notification with transport controls,
+  lock-screen controls, audio focus, headphone disconnect handling, wake lock.
+- Playlists created/renamed/deleted locally; favourites list; everything stored in
+  `SharedPreferences` (JSON) — no account, no cloud, no data leaves the device.
+- Android 13–15 permissions (`READ_MEDIA_AUDIO`, `POST_NOTIFICATIONS`) with graceful denial states.
+
+### Online catalogue (metadata)
+Served by `api/index.js`, surfaced in the **Jelajah / Discover** tab:
+
+| Action | Endpoint | App surface |
+| --- | --- | --- |
+| Song / video / album / artist / playlist search | `?action=search&q=…&filter=all\|songs\|videos\|albums\|artists\|playlists` | Discover search with filter chips |
+| Track metadata | `?action=track&id=<id or url>` | detail data for a song |
+| Album / artist / playlist detail | `?action=detail&id=<browseId>` (also `album`, `artist`, `playlist`) | Detail screen |
+| Trending / home shelves | `?action=home` (also `charts`, `explore`, `new_releases`, `moods`) | "Trending di YouTube Music" carousels |
+| Lyrics | `?action=lyrics&title=…&artist=…` | Lyrics card in Now Playing + lyrics sheet |
+| Free/CC audio search | `?action=archive&q=…` | "Audio gratis — Internet Archive" |
+| Free/CC album detail | `?action=archive_item&id=…` | Free audio screen |
+| Health | `?action=health` | Settings → "Uji koneksi" |
+
+### Legal online playback
+- **Playable inside the app:** Internet Archive items that are published as free /
+  Creative-Commons audio. The backend returns direct HTTPS `streamUrl`s that ExoPlayer streams.
+- **Not playable inside the app (by design):** YouTube Music catalogue items. The backend never
+  resolves, proxies or bundles YouTube audio streams — that would bypass platform access controls
+  and breach YouTube's Terms of Service. The app therefore shows YouTube Music catalogue metadata
+  and offers an explicit **"Buka di YouTube Music"** action that hands playback to the official app.
+  No fake player buttons, no "streaming" claims that do not hold.
+- Lyrics are fetched from the community database [lrclib.net](https://lrclib.net) and attributed in
+  the UI.
+
+---
+
+## Backend
+
+`api/index.js` is a single Vercel serverless function (Node 20, Web `fetch`):
+
+- InnerTube (`WEB_REMIX`) client for YouTube Music metadata; the public web key and client
+  version are read from `music.youtube.com` at runtime and cached in memory (20 min), with a
+  built-in fallback key so a markup change cannot take the API down. A 400/403 triggers one
+  session refresh + retry.
+- Every query parameter is validated; failures return a predictable envelope
+  `{ "status": <http>, "error": "...", "hint": "..." }` and success returns
+  `{ "status": 200, "source": "...", "data": {...} }`.
+- All upstream calls are time-boxed (`AbortSignal.timeout`), responses cached per route
+  (search/detail 5 min, feeds 10 min, lyrics 30 min), `Access-Control-Allow-Origin: *`,
+  `OPTIONS` preflight handled, no cookies/tokens/credentials stored.
+- Runs in region `sin1` (Singapore) for low latency from Indonesia.
+
+### Endpoints quick reference
+
+```bash
+BASE=https://<your-deployment>
+
+curl "$BASE/api?action=health"
+curl "$BASE/api?action=search&q=coldplay&filter=songs"
+curl "$BASE/api?action=search&q=adele&filter=all"
+curl "$BASE/api?action=detail&id=MPREb_<albumId>"
+curl "$BASE/api?action=track&id=dQw4w9WgXcQ"
+curl "$BASE/api?action=home"
+curl "$BASE/api?action=lyrics&title=Yellow&artist=Coldplay"
+curl "$BASE/api?action=archive&q=jazz"
+```
+
+### Run the backend locally
+
+```bash
+npm run dev                                   # http://0.0.0.0:3000/api?action=health
+node scripts/smoke-test.js                    # local handler, validation paths
+BASE_URL=https://<deployment> node scripts/smoke-test.js   # live deployment, full checks
+```
+
+---
+
+## App configuration
+
+The backend URL is baked in at build time via `DEFAULT_API_BASE` in `app/build.gradle.kts` and can
+be overridden at runtime in **Pengaturan → Backend** (with a "Uji koneksi" button). No localhost
+URLs, no secrets, no credentials in the APK.
+
+---
+
+## Build
+
+CI (`.github/workflows/build-apk.yml`) runs on every push:
+
+1. Backend job: `node --check` + local contract checks (health, validation, CORS).
+2. APK job: JDK 17, generated Gradle wrapper (8.9), `assembleDebug`, JVM unit tests, APK
+   verification, artifact upload, and a GitHub Release tagged `build-<n>` containing the APK for
+   direct download from a phone.
+
+Local build: `gradle :app:assembleDebug` (JDK 17, Android SDK 35).
+
+Install on the device: download `app-debug.apk` from the workflow artifact or the GitHub Release,
+allow installation from that source, and grant audio access on first launch.
