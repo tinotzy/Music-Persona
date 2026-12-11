@@ -326,6 +326,13 @@ class MusicApi(
             val json = runCatching { JSONObject(body) }.getOrElse {
                 return failure("Respons backend bukan JSON yang valid.", status = status)
             }
+            if (status == 401 || status == 403) {
+                return failure(
+                    "Backend menolak akses (HTTP $status).",
+                    "Deployment Vercel masih dilindungi Deployment Protection. Matikan proteksi untuk endpoint ini di dashboard Vercel.",
+                    status
+                )
+            }
             if (status !in 200..299 || json.optInt("status", status) !in 200..299) {
                 return failure(
                     json.optString("error").ifBlank { "Backend membalas HTTP $status." },

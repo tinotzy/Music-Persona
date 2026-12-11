@@ -161,7 +161,26 @@ jobs:
       - name: Verify APK
         run: |
           ls -la app/build/outputs/apk/debug/
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | head -5
+          AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          "$AAPT2" dump badging app/build/outputs/apk/debug/app-debug.apk > apk-info.txt
+          head -20 apk-info.txt
+          echo "--- permissions ---"
+          "$AAPT2" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee -a apk-info.txt
+          grep -q "package: name='com.tinoxd.musicpersona'" apk-info.txt
+          grep -q "sdkVersion:'24'" apk-info.txt
+          grep -q "targetSdkVersion:'35'" apk-info.txt
+          grep -q "android.permission.READ_MEDIA_AUDIO" apk-info.txt
+
+      - name: Publish APK report
+        if: success()
+        run: |
+          mkdir -p ci-logs
+          { echo "# APK report $(date -u +%Y-%m-%dT%H:%M:%SZ)"; echo '```'; cat apk-info.txt; echo '```'; } > ci-logs/apk-info.log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci-logs/apk-info.log
+          git commit -m "ci: publish APK report [skip ci]" || true
+          git push || true
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
