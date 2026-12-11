@@ -133,11 +133,11 @@ allow installation from that source, and grant audio access on first launch.
 
 | Check | Where | Result |
 | --- | --- | --- |
-| Kotlin/Compose compilation | Actions → "Debug APK" job | ✅ passing (run 48859886245, Audius streaming commit) |
+| Kotlin/Compose compilation | Actions → "Debug APK" job | ✅ passing (`Debug APK` job of the latest run) |
 | JVM unit tests (`TrackFormattingTest`, `ApiResultTest`) | Actions → "Run unit tests" | ✅ passing |
 | APK manifest/permissions assertions | Actions → "Verify APK" | ✅ passing — see `ci-logs/apk-info.log` |
 | Backend syntax + local contract checks | Actions → "Backend contract checks" | ✅ passing |
-| APK artifact + GitHub Release | Actions / Releases | ✅ `build-27` → `app-debug.apk` (20.8 MB) |
+| APK artifact + GitHub Release | Actions / Releases | ✅ latest `build-*` release → `app-debug.apk` (20.8 MB) |
 | Live backend calls (YouTube Music search, track, lyrics, archive.org) | Actions → "Live API" job | ⚠️ blocked — the Vercel project is behind **Deployment Protection** (SSO), so unauthenticated clients (and the smoke job) get an HTML login page. See "Backend access" below. |
 
 ### Backend access (the one remaining external blocker)
