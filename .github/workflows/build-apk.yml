@@ -55,6 +55,55 @@ jobs:
             })().catch(e => { console.error(e); process.exit(1); });
           "
 
+  live-api:
+    name: Live API (YouTube Music / lyrics / archive)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: backend
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Wait for Vercel deployment of this commit
+        id: target
+        env:
+          VERCEL_PROJECT: ${{ vars.VERCEL_PROJECT }}
+        run: |
+          BASE="${VERCEL_PROJECT:-music-persona-api}"
+          if [ -z "${BASE}" ]; then echo "no project configured"; exit 0; fi
+          echo "url=https://${BASE}.vercel.app" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test deployed API
+        if: steps.target.outputs.url != ''
+        env:
+          BASE_URL: ${{ steps.target.outputs.url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          for i in $(seq 1 10); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}" "$BASE_URL/api?action=health" || true)
+            echo "attempt $i -> HTTP $code"
+            [ "$code" = "200" ] && break
+            sleep 15
+          done
+          node scripts/smoke-test.js 2>&1 | tee api-smoke.log
+          grep -q "checks passed" api-smoke.log
+
+      - name: Publish API smoke log
+        if: always() && steps.target.outputs.url != ''
+        run: |
+          mkdir -p ci-logs
+          { echo "# Live API smoke $(date -u +%Y-%m-%dT%H:%M:%SZ)"; echo '```'; cat api-smoke.log || echo "no log"; echo '```'; } > ci-logs/api-smoke.log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci-logs/api-smoke.log
+          git commit -m "ci: publish API smoke log [skip ci]" || true
+          git push || true
+
   build:
     name: Debug APK
     runs-on: ubuntu-latest
